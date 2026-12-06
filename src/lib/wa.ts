@@ -107,17 +107,26 @@ export function draftText(locale: string, code: string, lines: string[], total: 
   ].filter((x): x is string => x !== null).join('\n').replace(/\n{3,}/g, '\n\n')
 }
 
-/** Черновик уходит фоном в момент нажатия; ссылка открывается сама.
- *  Если запрос не дойдёт — в чате всё равно будет вся смета. */
-export function postDraft(body: {
+export interface DraftBody {
   code: string; locale: string; urgent: boolean; comment?: string
+  /** +48600123456 — чтобы офис мог связаться, если чат так и не начался */
+  phone?: string
+  /** «Nie mam WhatsAppa — zadzwońcie»: офису сразу уходит письмо */
+  callback?: boolean
   items: unknown[]; totals: Record<string, unknown>
-}) {
-  track('wa_draft', body.locale)
-  fetch(LEAD_ENDPOINT, {
+}
+
+/** Черновик уходит фоном в момент нажатия; ссылка открывается сама.
+ *  Если запрос не дойдёт — в чате всё равно будет вся смета.
+ *  `wait` — дождаться ответа (для «Zadzwońcie»: там чата нет, и человек
+ *  должен знать, дошла ли просьба). */
+export function postDraft(body: DraftBody, wait = false): Promise<boolean> {
+  if (!body.callback) track('wa_draft', body.locale)
+  const req = fetch(LEAD_ENDPOINT, {
     method: 'POST',
     keepalive: true,
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ ...body, channel: 'wa', page: location.pathname }),
-  }).catch(() => { /* смета уже в тексте сообщения */ })
+  }).then((r) => r.ok).catch(() => false)
+  return wait ? req : Promise.resolve(true)
 }

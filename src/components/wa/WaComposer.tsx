@@ -9,7 +9,9 @@ import { CONTACT } from '../../lib/ui'
 import { track } from '../../lib/track'
 import { usePage } from '../PageContext'
 import Icon from '../Icon'
-import WaDraft from '../calc/WaDraft'
+import WaDraft, { CallBack } from '../calc/WaDraft'
+import PhoneField from './PhoneField'
+import { phoneOk, usePhone } from '../../lib/phone'
 
 /** «Что случилось?» → WhatsApp. Один и тот же блок в герое главной и в попапе
  *  на всех остальных кнопках WhatsApp.
@@ -23,8 +25,13 @@ import WaDraft from '../calc/WaDraft'
  *  Кнопка — готовая ссылка `wa.me` с сообщением: код `HF-XXXXX`, работы,
  *  итог, описание. В тот же момент фоном уходит черновик в базу (`lead`,
  *  `channel: 'wa'`) — он появляется в панели в блоке «WhatsApp ze strony»,
- *  и оператор превращает его в заказ по коду из чата. Лид не теряется,
- *  даже если человек передумает писать: черновик уже в панели. */
+ *  и оператор превращает его в заказ по коду из чата.
+ *
+ *  Номер телефона обязателен (2026-12-06): чат может не открыться, человек
+ *  может передумать или закрыть WhatsApp, не отправив сообщение. Черновик
+ *  с номером остаётся в панели, и офис пишет или звонит сам. Для тех, у кого
+ *  WhatsApp нет вовсе, — «Zadzwońcie do mnie»: тот же черновик с пометкой
+ *  «перезвонить» и письмом офису сразу. */
 export default function WaComposer({ variant, initial, autoFocus = false }: {
   variant: 'hero' | 'modal'
   /** Работы, с которых начинаем (попап берёт их из калькулятора) */
@@ -40,7 +47,10 @@ export default function WaComposer({ variant, initial, autoFocus = false }: {
   const [active, setActive] = useState(-1)
   const [err, setErr] = useState(false)
   const [sent, setSent] = useState('')
+  const [phoneErr, setPhoneErr] = useState(false)
+  const [phone] = usePhone()
   const field = useRef<HTMLTextAreaElement>(null)
+  const phoneRef = useRef<HTMLInputElement>(null)
   const box = useRef<HTMLDivElement>(null)
   const uid = useId()
   const listId = `${uid}-list`
@@ -62,6 +72,10 @@ export default function WaComposer({ variant, initial, autoFocus = false }: {
   useEffect(() => { if (q || sel.length) setErr(false) }, [q, sel.length])
   // Сменилась смета или описание — прежний код больше не про это сообщение
   useEffect(() => { setSent('') }, [q, sel])
+  useEffect(() => { if (phoneOk(phone)) setPhoneErr(false) }, [phone])
+
+  const askEmpty = () => { setErr(true); field.current?.focus() }
+  const askPhone = () => { setPhoneErr(true); phoneRef.current?.focus() }
 
   function pick(key: string) {
     const it = byKey.get(key)
@@ -94,14 +108,16 @@ export default function WaComposer({ variant, initial, autoFocus = false }: {
   const money = (n: number) => formatMoney(n, settings, locale)
 
   return (
-    <div className="wabox" data-variant={variant} ref={box}
-         onFocus={() => setFocus(true)}
-         onBlur={(e) => { if (!box.current?.contains(e.relatedTarget as Node)) setFocus(false) }}>
+    <div className="wabox" data-variant={variant} ref={box}>
       <label className="wabox__label" htmlFor={`${uid}-q`}>{T.label}</label>
       <div className="wabox__field" data-err={err || undefined}>
         <textarea
           id={`${uid}-q`} ref={field} rows={2} value={text} maxLength={600}
           onChange={(e) => setText(e.target.value)} onKeyDown={onKey}
+          // Подсказки — только пока курсор в описании: иначе они висели поверх
+          // поля номера, когда человек переходил к нему (клик по подсказке
+          // фокус не уводит — там mousedown с preventDefault)
+          onFocus={() => setFocus(true)} onBlur={() => setFocus(false)}
           placeholder={T.placeholder}
           role="combobox" aria-expanded={open} aria-controls={listId} aria-autocomplete="list"
           aria-activedescendant={open && active >= 0 ? `${listId}-${active}` : undefined}
@@ -158,10 +174,12 @@ export default function WaComposer({ variant, initial, autoFocus = false }: {
         </div>
       )}
 
+      <PhoneField id={`${uid}-tel`} ref={phoneRef} showErr={phoneErr} />
+
       <WaDraft
         quote={quote} urgent={false} comment={text}
         className="btn btn--primary btn--lg wabox__send"
-        onEmpty={() => { setErr(true); field.current?.focus() }}
+        onEmpty={askEmpty} onBadPhone={askPhone}
         onSent={setSent}
       >
         <Icon name="whatsapp" size={19} /> {T.send}
@@ -169,6 +187,7 @@ export default function WaComposer({ variant, initial, autoFocus = false }: {
       <p className="wabox__after" aria-live="polite">
         {sent ? T.sent.replace('{code}', sent) : T.after}
       </p>
+      <CallBack quote={quote} comment={text} onEmpty={askEmpty} onBadPhone={askPhone} />
 
       {variant === 'hero' ? (
         <Link className="wabox__alt" to={`${pathOf(KEY_PAGES.home, locale)}#wycena`}>
@@ -196,7 +215,7 @@ const TEXT: Record<string, Record<string, string>> = {
     minNote: 'Minimalna wizyta to {min} — dojazd uzupełnia koszt prac do minimum.',
     scopeNote: 'Część prac wyceniamy po zdjęciu — wyślesz je na czacie.',
     send: 'Napisz na WhatsApp', after: 'Otworzy się WhatsApp z gotową wiadomością i numerem zgłoszenia.',
-    sent: 'Numer zgłoszenia: {code}. WhatsApp się nie otworzył? Dotknij przycisku jeszcze raz.',
+    sent: 'Numer zgłoszenia: {code}. WhatsApp się nie otworzył? Dotknij jeszcze raz — albo poczekaj, odezwiemy się na Twój numer.',
     toCalc: 'Albo policz cenę sam w kalkulatorze', direct: 'Napisz bez formularza',
   },
   uk: {
@@ -209,7 +228,7 @@ const TEXT: Record<string, Record<string, string>> = {
     minNote: 'Мінімальний виїзд — {min}: дорога добирає вартість робіт до мінімуму.',
     scopeNote: 'Частину робіт оцінюємо за фото — надішлете їх у чаті.',
     send: 'Написати у WhatsApp', after: 'Відкриється WhatsApp із готовим повідомленням і номером заявки.',
-    sent: 'Номер заявки: {code}. WhatsApp не відкрився? Торкніться кнопки ще раз.',
+    sent: 'Номер заявки: {code}. WhatsApp не відкрився? Торкніться ще раз — або зачекайте, ми зв’яжемося за вашим номером.',
     toCalc: 'Або порахуйте ціну самі в калькуляторі', direct: 'Написати без форми',
   },
   ru: {
@@ -222,7 +241,7 @@ const TEXT: Record<string, Record<string, string>> = {
     minNote: 'Минимальный выезд — {min}: дорога добирает стоимость работ до минимума.',
     scopeNote: 'Часть работ оцениваем по фото — пришлёте их в чате.',
     send: 'Написать в WhatsApp', after: 'Откроется WhatsApp с готовым сообщением и номером заявки.',
-    sent: 'Номер заявки: {code}. WhatsApp не открылся? Нажмите кнопку ещё раз.',
+    sent: 'Номер заявки: {code}. WhatsApp не открылся? Нажмите ещё раз — или подождите, мы свяжемся по вашему номеру.',
     toCalc: 'Или посчитайте цену сами в калькуляторе', direct: 'Написать без формы',
   },
   en: {
@@ -235,7 +254,7 @@ const TEXT: Record<string, Record<string, string>> = {
     minNote: 'The minimum visit is {min} — travel tops the labour up to the minimum.',
     scopeNote: 'Some jobs are priced from a photo — send them in the chat.',
     send: 'Message us on WhatsApp', after: 'WhatsApp opens with a ready message and your request number.',
-    sent: 'Request number: {code}. WhatsApp did not open? Tap the button again.',
+    sent: 'Request number: {code}. WhatsApp did not open? Tap again — or just wait, we will contact you on your number.',
     toCalc: 'Or work out the price yourself in the calculator', direct: 'Message without the form',
   },
 }

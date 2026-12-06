@@ -9,6 +9,7 @@ import { SUPA_URL, anonHeaders } from './supa'
 export type FunnelEvent =
   | 'calc_seen' | 'item_add' | 'form_start' | 'step_where' | 'step_send'
   | 'lead_ok' | 'lead_fail' | 'wa_draft' | 'wa_head' | 'wa_page' | 'wa_form'
+  | 'wa_phone_miss' | 'wa_callback'
 
 const sent = new Set<string>()
 

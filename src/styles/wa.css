@@ -143,3 +143,38 @@
 @media (max-width: 760px) {
   .s-flow { grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); }
 }
+
+/* ===================== НОМЕР ТЕЛЕФОНА (2026-12-06) ===================== */
+.wphone { display: grid; gap: 6px; }
+.wphone__label { font-size: 1.05rem; font-weight: 600; color: var(--ink); }
+.wphone input {
+  width: 100%; height: 54px; padding: 0 18px;
+  border: 1.5px solid var(--ink); border-radius: var(--r-xs); background: var(--card); color: var(--ink);
+  font: inherit; font-size: 1.125rem; letter-spacing: 0.02em; font-variant-numeric: tabular-nums;
+}
+.wphone input::placeholder { color: var(--ink-3); letter-spacing: 0; }
+.wphone input:focus { outline: none; box-shadow: 0 0 0 4px var(--accent-soft); }
+.wphone input[aria-invalid] { border-color: #b3261e; }
+.wphone__why { margin: 0; font-size: 0.875rem; line-height: 1.45; color: var(--ink-3); }
+.wphone__why a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.wphone__why[data-err] { color: #b3261e; }
+/* В калькуляторе — в тон полю «Coś dodać?» */
+.wphone[data-compact] .wphone__label { font-size: 0.9375rem; }
+.wphone[data-compact] input { height: 48px; padding: 0 14px; border: 1px solid var(--line); border-radius: 14px; font-size: 1.0625rem; }
+.wphone[data-compact] input:focus { border-color: var(--ink); }
+.wphone[data-compact] input[aria-invalid] { border-color: #b3261e; }
+.wphone[data-compact] .wphone__why { font-size: 0.8125rem; }
+
+/* «Nie masz WhatsAppa? Zadzwońcie do mnie» */
+.wcb { margin: 0; text-align: center; font-size: 0.9375rem; line-height: 1.5; color: var(--ink-3); }
+.wcb__btn {
+  border: 0; padding: 0 0 1px; background: none; cursor: pointer;
+  font: inherit; font-weight: 600; color: var(--ink); border-bottom: 2px solid var(--accent);
+}
+.wcb__btn:hover { border-color: var(--ink); }
+.wcb__btn:disabled { opacity: 0.6; cursor: progress; }
+.wcb__err { display: block; margin-top: 4px; color: #b3261e; }
+.wcb--ok {
+  padding: 12px 14px; border-radius: 14px; background: var(--accent-soft);
+  color: var(--ink); text-align: start; animation: waIn 220ms var(--ease) both;
+}

@@ -12,7 +12,9 @@ import { useCountUp } from './useCountUp'
 import SparkDot from '../SparkDot'
 import { firstName, readProfile } from '../../lib/profile'
 import Collapse from '../Collapse'
-import WaDraft from './WaDraft'
+import WaDraft, { CallBack } from './WaDraft'
+import PhoneField from '../wa/PhoneField'
+import { phoneOk, usePhone } from '../../lib/phone'
 import { track } from '../../lib/track'
 import { setQuoteContext } from '../../lib/wa'
 
@@ -48,6 +50,13 @@ export default function Calculator() {
   const [note, setNote] = useState('')
   const [noteErr, setNoteErr] = useState(false)
   const [sentCode, setSentCode] = useState('')
+  // Номер для связи, если WhatsApp не откроется или человек передумает писать
+  const [phone] = usePhone()
+  const [phoneErr, setPhoneErr] = useState(false)
+  const phoneRef = useRef<HTMLInputElement>(null)
+  // Круглая кнопка WhatsApp в нижней панели: номера там вводить негде,
+  // поэтому без номера она открывает лист и ставит курсор в поле номера
+  const wantPhone = useRef(false)
 
   // Дату больше не выбирают на сайте — день и срочность согласуются в чате,
   // поэтому надбавку в смету не включаем (старый черновик мог хранить urgent)
@@ -61,6 +70,11 @@ export default function Calculator() {
   }, [])
   useEffect(() => { if (note.trim() || p.selection.length) setNoteErr(false) }, [note, p.selection.length])
   useEffect(() => { setSentCode('') }, [note, p.selection])
+  useEffect(() => { if (phoneOk(phone)) setPhoneErr(false) }, [phone])
+
+  const askNote = () => { setNoteErr(true); document.getElementById('lf-comment')?.focus() }
+  const askPhone = () => { setPhoneErr(true); phoneRef.current?.focus() }
+  const askPhoneInSheet = () => { setPhoneErr(true); wantPhone.current = true; setSheet(true) }
 
   // Подсветка только что добавленной строки в смете
   const prevKeys = useRef<Set<string>>(new Set())
@@ -102,8 +116,13 @@ export default function Calculator() {
     // поставленный раньше, браузер молча сбрасывает
     const id = window.setTimeout(() => {
       const box = sumRef.current
-      const first = box?.querySelector<HTMLElement>('textarea:not([disabled]), input:not([type=hidden]):not([disabled])')
-      ;(first ?? box)?.focus({ preventScroll: true })
+      const toPhone = wantPhone.current
+      wantPhone.current = false
+      const first = toPhone
+        ? phoneRef.current
+        : box?.querySelector<HTMLElement>('textarea:not([disabled]), input:not([type=hidden]):not([disabled])')
+      // К полю номера лист прокручиваем: оно ниже описания
+      ;(first ?? box)?.focus({ preventScroll: !toPhone })
     }, 320)
     return () => {
       window.clearTimeout(id)
@@ -419,9 +438,10 @@ export default function Calculator() {
               aria-invalid={noteErr || undefined} onFocus={() => track('form_start', locale)}
             />
             {noteErr && <p className="calcsend__err" role="alert">{C.noteErr}</p>}
+            <PhoneField id="lf-phone" ref={phoneRef} showErr={phoneErr} compact />
             <WaDraft
               quote={quote} urgent={false} comment={note} className="btn btn--primary btn--lg calcsend__btn"
-              onEmpty={() => { setNoteErr(true); document.getElementById('lf-comment')?.focus() }}
+              onEmpty={askNote} onBadPhone={askPhone}
               onSent={setSentCode}
             >
               <Icon name="whatsapp" size={19} /> {quote.lines.length ? C.waSend : C.waDescribe}
@@ -429,6 +449,7 @@ export default function Calculator() {
             <p className="calcsend__note" aria-live="polite">
               {sentCode ? C.sent.replace('{code}', sentCode) : C.waNote}
             </p>
+            <CallBack quote={quote} comment={note} onEmpty={askNote} onBadPhone={askPhone} />
           </div>
         </div>
       </aside>
@@ -444,7 +465,8 @@ export default function Calculator() {
               </span>
               <span className="calcbar__sum num">{quote.hasScope ? `${fromWord(locale)} ` : ''}{formatMoney(shownTotal, settings, locale)}</span>
             </div>
-            <WaDraft quote={quote} urgent={false} comment={note} className="calcbar__wa" label={C.waSend}>
+            <WaDraft quote={quote} urgent={false} comment={note} className="calcbar__wa" label={C.waSend}
+                     onBadPhone={askPhoneInSheet}>
               <Icon name="whatsapp" size={22} />
             </WaDraft>
             <button ref={barBtn} type="button" className="btn btn--primary calcbar__go" onClick={() => setSheet(true)}>
@@ -526,7 +548,7 @@ const CALC_TEXT: Record<string, Record<string, string>> = {
     addNote: 'Coś dodać? (opcjonalnie)', whatToDo: 'Co trzeba zrobić?', notePh: 'Np. cieknie syfon pod zlewem, 3. piętro bez windy…',
     noteErr: 'Napisz kilka słów, co trzeba zrobić — albo zaznacz pracę z listy.', waDescribe: 'Opisz problem na WhatsApp',
     waNote: 'Otworzy się WhatsApp z kosztorysem i numerem zgłoszenia. Adres i termin ustalimy na czacie.',
-    sent: 'Numer zgłoszenia: {code}. WhatsApp się nie otworzył? Dotknij przycisku jeszcze raz.',
+    sent: 'Numer zgłoszenia: {code}. WhatsApp się nie otworzył? Dotknij jeszcze raz — albo poczekaj, odezwiemy się na Twój numer.',
     order: 'Zamów', barHint: 'Zaznacz pracę z listy albo opisz problem',
     describe: 'Opiszę problem własnymi słowami', describeShort: 'Opisz problem', waSend: 'Wyślij kosztorys na WhatsApp', waWrite: 'Napisz na WhatsApp',
     related: 'Nie mamy „{q}” wprost na liście. Zobacz podobne prace albo opisz problem — wycenimy osobno.',
@@ -538,7 +560,7 @@ const CALC_TEXT: Record<string, Record<string, string>> = {
     addNote: 'Щось додати? (необов’язково)', whatToDo: 'Що треба зробити?', notePh: 'Напр. тече сифон під мийкою, 3-й поверх без ліфта…',
     noteErr: 'Напишіть кілька слів, що треба зробити, — або позначте роботу зі списку.', waDescribe: 'Описати проблему у WhatsApp',
     waNote: 'Відкриється WhatsApp із кошторисом і номером заявки. Адресу й час узгодимо в чаті.',
-    sent: 'Номер заявки: {code}. WhatsApp не відкрився? Торкніться кнопки ще раз.',
+    sent: 'Номер заявки: {code}. WhatsApp не відкрився? Торкніться ще раз — або зачекайте, ми зв’яжемося за вашим номером.',
     order: 'Замовити', barHint: 'Позначте роботу зі списку або опишіть проблему',
     describe: 'Опишу проблему своїми словами', describeShort: 'Описати проблему', waSend: 'Надіслати кошторис у WhatsApp', waWrite: 'Написати у WhatsApp',
     related: 'Немає «{q}» прямо в списку. Перегляньте схожі роботи або опишіть проблему — оцінимо окремо.',
@@ -550,7 +572,7 @@ const CALC_TEXT: Record<string, Record<string, string>> = {
     addNote: 'Что-то добавить? (необязательно)', whatToDo: 'Что нужно сделать?', notePh: 'Напр. течёт сифон под мойкой, 3-й этаж без лифта…',
     noteErr: 'Напишите пару слов, что нужно сделать, — или отметьте работу из списка.', waDescribe: 'Описать проблему в WhatsApp',
     waNote: 'Откроется WhatsApp со сметой и номером заявки. Адрес и время согласуем в чате.',
-    sent: 'Номер заявки: {code}. WhatsApp не открылся? Нажмите кнопку ещё раз.',
+    sent: 'Номер заявки: {code}. WhatsApp не открылся? Нажмите ещё раз — или подождите, мы свяжемся по вашему номеру.',
     order: 'Заказать', barHint: 'Отметьте работу из списка или опишите проблему',
     describe: 'Опишу проблему своими словами', describeShort: 'Описать проблему', waSend: 'Отправить смету в WhatsApp', waWrite: 'Написать в WhatsApp',
     related: 'Нет «{q}» прямо в списке. Посмотрите похожие работы или опишите проблему — оценим отдельно.',
@@ -562,7 +584,7 @@ const CALC_TEXT: Record<string, Record<string, string>> = {
     addNote: 'Anything to add? (optional)', whatToDo: 'What needs doing?', notePh: 'E.g. the sink trap is leaking, 3rd floor, no lift…',
     noteErr: 'Write a few words about the job — or pick one from the list.', waDescribe: 'Describe it on WhatsApp',
     waNote: 'WhatsApp opens with your estimate and request number. We agree the address and time in the chat.',
-    sent: 'Request number: {code}. WhatsApp did not open? Tap the button again.',
+    sent: 'Request number: {code}. WhatsApp did not open? Tap again — or just wait, we will contact you on your number.',
     order: 'Order', barHint: 'Pick a job from the list or describe the problem',
     describe: 'I’ll describe it in my own words', describeShort: 'Describe it', waSend: 'Send the estimate on WhatsApp', waWrite: 'Message us on WhatsApp',
     related: '“{q}” is not on the list as such. See similar jobs or describe the problem — we will price it separately.',

@@ -490,8 +490,130 @@ async function mailForLead(id: string, origin: string | null): Promise<Response>
   return json({ ok: !mailError, orderNo }, 200, origin)
 }
 
+/** Номер из формы сайта → «+48600123456» или null.
+ *  Польский — ровно 9 цифр после +48, чужой — 8…15 цифр (E.164). */
+function normPhone(v: unknown): string | null {
+  const s = (typeof v === 'string' ? v : '').trim().replace(/[\s().-]/g, '')
+  const d = s.replace(/\D/g, '')
+  if (!d) return null
+  // Без «+» и «00» — польский номер (как на сайте, `src/lib/phone.ts`)
+  let n = `+${d}`
+  if (s.startsWith('00')) n = `+${d.slice(2)}`
+  else if (!s.startsWith('+')) n = d.length === 11 && d.startsWith('48') ? `+${d}` : `+48${d}`
+  if (n.startsWith('+48')) return /^\+48\d{9}$/.test(n) ? n : null
+  return /^\+\d{8,15}$/.test(n) ? n : null
+}
+
+const prettyPhone = (n: string) => {
+  const m = /^\+48(\d{3})(\d{3})(\d{3})$/.exec(n)
+  return m ? `+48 ${m[1]} ${m[2]} ${m[3]}` : n
+}
+
+/** Первое сообщение офиса клиенту, на языке, на котором тот смотрел сайт. */
+const WA_HELLO: Record<string, string> = {
+  pl: 'Dzień dobry! Tu HAWK.FIX. Otrzymaliśmy zgłoszenie {code} ze strony hawkfix.pl. Kiedy fachowiec może przyjechać i pod jaki adres?',
+  uk: 'Добрий день! Це HAWK.FIX. Ми отримали вашу заявку {code} з сайту hawkfix.pl. Коли й за якою адресою майстру приїхати?',
+  ru: 'Здравствуйте! Это HAWK.FIX. Мы получили вашу заявку {code} с сайта hawkfix.pl. Когда и по какому адресу мастеру приехать?',
+  en: 'Hello! This is HAWK.FIX. We received your request {code} from hawkfix.pl. When and where can our specialist come?',
+}
+
+/** Письмо офису по черновику: «перезвонить» (клиент без WhatsApp) или
+ *  «не принят 20 минут» (клиент мог так и не написать в чат). */
+function buildDraftEmail(row: Record<string, unknown>, kind: 'callback' | 'remind') {
+  const items = (row.items as Item[]) ?? []
+  const totals = (row.totals ?? {}) as Record<string, unknown>
+  const money = (n: unknown) => (typeof n === 'number' ? `${Math.round(n)} zł` : '—')
+  const INK = '#111312', MINT = '#6eefa0', FOREST = '#1a4a2e', PAPER = '#f1f1ef', MUTED = '#6b6b6b', GREY = '#e9e9e9'
+  const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"
+  const code = String(row.wa_code ?? '')
+  const phone = String(row.phone ?? '')
+  const locale = LOCALES.includes(String(row.locale)) ? String(row.locale) : 'pl'
+  const waLink = `https://wa.me/${phone.replace(/\D/g, '')}?text=${encodeURIComponent(WA_HELLO[locale].replace('{code}', code))}`
+  const total = items.length ? `${totals.approx ? 'od ' : ''}${money(totals.total)}` : ''
+
+  const head = kind === 'callback'
+    ? { tag: 'ODDZWOŃ', title: `Klient prosi o telefon · ${code}`,
+        lead: 'Klient nie ma WhatsAppa i poprosił, żebyśmy zadzwonili. Godziny na stronie: pn–pt 9:00–17:00.' }
+    : { tag: 'BEZ ODPOWIEDZI', title: `Szkic ${code} czeka 20 minut`,
+        lead: 'Klient wysłał kosztorys na WhatsApp, ale szkic nie został przyjęty w panelu. Mógł nie napisać — odezwij się sam. Jeśli już z nim piszesz, przyjmij szkic w panelu.' }
+
+  const btn = (href: string, label: string, bg: string, color: string) =>
+    `<a href="${href}" style="display:inline-block;background:${bg};color:${color};text-decoration:none;
+        padding:14px 24px;border-radius:999px;font-size:15px;font-weight:600;font-family:${FONT};margin:0 8px 8px 0">${label}</a>`
+
+  const lines = items.length
+    ? items.map((i, n) => `<tr>
+        <td style="padding:9px 0;border-top:${n ? `1px solid ${GREY}` : '0'};font-family:${FONT};font-size:15px;color:${INK}">${esc(i.name)} ×${esc(i.qty)}</td>
+        <td style="padding:9px 0;border-top:${n ? `1px solid ${GREY}` : '0'};font-family:${FONT};font-size:15px;color:${INK};text-align:right;white-space:nowrap">${money(i.sum)}</td></tr>`).join('')
+    : `<tr><td style="padding:9px 0;font-family:${FONT};font-size:15px;color:${MUTED}">Bez pozycji z cennika — tylko opis</td></tr>`
+
+  const html = `<!doctype html><html lang="pl"><head><meta charset="utf-8"></head>
+<body style="margin:0;background:${PAPER};font-family:${FONT}">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:${PAPER}">
+<tr><td align="center" style="padding:24px 12px;font-family:${FONT}">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px">
+  <tr><td style="background:${INK};border-radius:20px;padding:24px 28px;font-family:${FONT}">
+    <span style="display:inline-block;background:${MINT};color:${INK};border-radius:999px;padding:4px 12px;font-size:12px;font-weight:700;letter-spacing:.04em;font-family:${FONT}">${head.tag}</span>
+    <div style="color:#ffffff;font-size:24px;letter-spacing:-.02em;padding-top:12px;font-family:${FONT}">${esc(head.title)}</div>
+    <div style="color:#cfd3d0;font-size:14px;line-height:1.55;padding-top:8px;font-family:${FONT}">${esc(head.lead)}</div>
+  </td></tr>
+  <tr><td style="height:12px"></td></tr>
+  <tr><td style="background:#ffffff;border-radius:20px;padding:24px 28px;font-family:${FONT}">
+    <div style="font-size:13px;color:${MUTED};font-family:${FONT}">Telefon klienta · język strony: ${locale.toUpperCase()}</div>
+    <div style="font-size:28px;font-weight:600;letter-spacing:-.01em;color:${INK};padding:4px 0 16px;font-family:${FONT}">${esc(prettyPhone(phone))}</div>
+    ${btn(`tel:${esc(phone)}`, 'Zadzwoń', FOREST, '#ffffff')}${btn(esc(waLink), 'Napisz na WhatsApp', MINT, INK)}
+  </td></tr>
+  <tr><td style="height:12px"></td></tr>
+  <tr><td style="background:#ffffff;border-radius:20px;padding:24px 28px;font-family:${FONT}">
+    <div style="font-size:20px;color:${INK};padding-bottom:6px;font-family:${FONT}">Kosztorys ${esc(code)}</div>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${lines}</table>
+    ${total ? `<div style="margin-top:10px;border-top:2px solid ${INK};padding-top:10px;font-size:18px;font-weight:600;text-align:right;font-family:${FONT}">Razem ${esc(total)}</div>` : ''}
+    ${row.comment ? `<div style="margin-top:14px;padding:14px 16px;background:${PAPER};border-radius:14px;font-size:15px;line-height:1.5;color:${INK};font-family:${FONT}">${esc(row.comment)}</div>` : ''}
+  </td></tr>
+  <tr><td style="padding:16px 4px;font-size:13px;line-height:1.5;color:${MUTED};font-family:${FONT}">
+    W panelu: Pulpit → „WhatsApp ze strony” → ${esc(code)} → „Przyjmij” (numer jest już wpisany).
+    <a href="https://hawkfix.pl/panel/" style="color:${FOREST}">hawkfix.pl/panel</a>
+  </td></tr>
+</table></td></tr></table></body></html>`
+
+  const text = [
+    `${head.title}`, head.lead, '',
+    `Telefon: ${prettyPhone(phone)}`, `WhatsApp: ${waLink}`, '',
+    ...items.map((i) => `• ${i.name} ×${i.qty} — ${money(i.sum)}`),
+    total ? `Razem: ${total}` : '',
+    row.comment ? `\nOpis: ${row.comment}` : '',
+    '', 'Panel: https://hawkfix.pl/panel/',
+  ].join('\n')
+
+  const subject = kind === 'callback'
+    ? `ODDZWOŃ · ${code} · ${prettyPhone(phone)}`
+    : `Bez odpowiedzi 20 min · ${code} · ${prettyPhone(phone)}`
+  return { html, text, subject }
+}
+
+/** Письмо офису по черновику. Ошибку не пробрасываем — черновик уже в базе. */
+async function notifyDraft(row: Record<string, unknown>, kind: 'callback' | 'remind'): Promise<string | null> {
+  const key = Deno.env.get('RESEND_API_KEY')
+  if (!key) return 'RESEND_API_KEY не задан'
+  if (!row.phone) return 'brak telefonu'
+  const { html, text, subject } = buildDraftEmail(row, kind)
+  try {
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from: MAIL_FROM, to: [MAIL_TO], subject, html, text }),
+    })
+    if (!res.ok) return `resend ${res.status}: ${(await res.text()).slice(0, 300)}`
+    return null
+  } catch (e) {
+    return `resend fetch: ${String(e).slice(0, 300)}`
+  }
+}
+
 /** Код черновика WhatsApp: «HF-» и пять знаков без похожих (0/O, 1/I). */
 const WA_CODE_RE = /^HF-[2-9A-HJ-NP-Z]{5}$/
+
+const DRAFT_COLS = 'id,order_no,status,phone,callback,wa_alerted_at,wa_code,locale,items,totals,comment'
 
 /** Черновик для WhatsApp: смета с кодом, а дальше клиент пишет в чат.
  *
@@ -500,10 +622,12 @@ const WA_CODE_RE = /^HF-[2-9A-HJ-NP-Z]{5}$/
  *  Сюда запрос уходит фоном в момент нажатия. Тот же код — та же смета:
  *  повтор возвращает уже записанный черновик.
  *
- *  Телефона и имени нет — их офис увидит в самом WhatsApp и впишет в панели
- *  (`wa_draft_accept`). До этого черновик заказом не становится (триггер
- *  пропускает статус `wa`), мастерам не предлагается и письмо не уходит:
- *  сообщение в WhatsApp и есть уведомление. */
+ *  С 2026-12-06 приходит и номер телефона: если клиент так и не напишет
+ *  в чат, офис свяжется сам. Повтор с другим номером (человек исправил
+ *  опечатку) номер обновляет. `callback: true` — «Zadzwońcie do mnie»:
+ *  письмо офису уходит сразу, один раз на черновик. Черновик заказом не
+ *  становится (триггер пропускает статус `wa`), пока офис его не примет.
+ *  Старая сборка сайта номера не шлёт — черновик пишется и без него. */
 async function waDraft(body: Record<string, unknown>, req: Request, origin: string | null): Promise<Response> {
   const url = Deno.env.get('SUPABASE_URL')
   const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
@@ -514,21 +638,52 @@ async function waDraft(body: Record<string, unknown>, req: Request, origin: stri
   const items = Array.isArray(body.items) ? body.items.slice(0, 120) : []
   const comment = str(body.comment, 4000)
   if (items.length === 0 && !comment) return json({ error: 'empty_request' }, 422, origin)
+  const phone = normPhone(body.phone)
+  const callback = body.callback === true
+  // Просьба перезвонить без номера бессмысленна — звонить некуда
+  if (callback && !phone) return json({ error: 'phone' }, 422, origin)
 
   const head = { apikey: key, Authorization: `Bearer ${key}` }
   const find = async () => {
-    const r = await fetch(`${url}/rest/v1/leads?wa_code=eq.${code}&select=id,order_no`, { headers: head })
+    const r = await fetch(`${url}/rest/v1/leads?wa_code=eq.${code}&select=${DRAFT_COLS}`, { headers: head })
     if (!r.ok) return null
     const [hit] = await r.json()
     return hit ?? null
   }
+  const patch = (id: string, p: Record<string, unknown>) =>
+    fetch(`${url}/rest/v1/leads?id=eq.${id}&status=eq.wa`, {
+      method: 'PATCH', headers: { ...head, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+      body: JSON.stringify(p),
+    }).catch(() => null)
+
+  /** Письмо «перезвонить» — один раз на черновик (`wa_alerted_at`). */
+  const alertCallback = async (row: Record<string, unknown>) => {
+    if (!callback || row.wa_alerted_at) return
+    const err = await notifyDraft(row, 'callback')
+    await patch(String(row.id), err ? { notify_error: err } : { wa_alerted_at: new Date().toISOString() })
+    if (err) console.error('callback mail failed', err)
+  }
+
+  /** Повтор того же кода: обновить номер и пометку, если черновик ещё не принят. */
+  const onRepeat = async (had: Record<string, unknown>) => {
+    if (had.status === 'wa') {
+      const p: Record<string, unknown> = {}
+      if (phone && phone !== had.phone) p.phone = phone
+      if (callback && !had.callback) p.callback = true
+      if (Object.keys(p).length) await patch(String(had.id), p)
+      await alertCallback({ ...had, ...p })
+    }
+    return json({ ok: true, id: had.id, code, repeat: true }, 200, origin)
+  }
+
   const had = await find()
-  if (had) return json({ ok: true, id: had.id, code, repeat: true }, 200, origin)
+  if (had) return await onRepeat(had)
 
   const row = {
     locale: LOCALES.includes(String(body.locale)) ? String(body.locale) : 'pl',
     name: 'WhatsApp',
-    phone: null,
+    phone,
+    callback,
     status: 'wa',
     source: 'wa',
     wa_code: code,
@@ -546,14 +701,37 @@ async function waDraft(body: Record<string, unknown>, req: Request, origin: stri
   })
   if (res.status === 409) {
     const again = await find()
-    if (again) return json({ ok: true, id: again.id, code, repeat: true }, 200, origin)
+    if (again) return await onRepeat(again)
   }
   if (!res.ok) {
     console.error('wa draft failed', res.status, await res.text())
     return json({ error: 'store_failed' }, 500, origin)
   }
   const [saved] = await res.json()
+  if (saved) await alertCallback({ ...row, ...saved })
   return json({ ok: true, id: saved?.id, code }, 200, origin)
+}
+
+/** Напоминание по черновику, о котором попросила база (`wa_remind_pending`
+ *  из cron). Черновик, который офис уже принял или удалил, не трогаем. */
+async function waAlertFor(id: string, origin: string | null): Promise<Response> {
+  const url = Deno.env.get('SUPABASE_URL')
+  const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
+  if (!url || !key) return json({ error: 'not_configured' }, 500, origin)
+  const head = { apikey: key, Authorization: `Bearer ${key}` }
+  const r = await fetch(`${url}/rest/v1/leads?id=eq.${encodeURIComponent(id)}&select=${DRAFT_COLS}`, { headers: head })
+  const [row] = r.ok ? await r.json() : []
+  if (!row) return json({ error: 'not_found' }, 404, origin)
+  if (row.status !== 'wa' || !row.phone) return json({ ok: true, skipped: true }, 200, origin)
+  const err = await notifyDraft(row, 'remind')
+  if (err) {
+    console.error('remind mail failed', err)
+    await fetch(`${url}/rest/v1/leads?id=eq.${row.id}`, {
+      method: 'PATCH', headers: { ...head, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+      body: JSON.stringify({ notify_error: err }),
+    }).catch(() => {})
+  }
+  return json({ ok: !err }, 200, origin)
 }
 
 Deno.serve(async (req) => {
@@ -571,6 +749,13 @@ Deno.serve(async (req) => {
 
   // Просьба от базы отправить письмо по уже записанной заявке
   const mailFor = str(body.mailFor, 60)
+  // Напоминание офису по черновику WhatsApp (cron `wa_remind_pending`)
+  const waAlert = str(body.waAlert, 60)
+  if (waAlert) {
+    const hook = Deno.env.get('MAIL_HOOK_SECRET')
+    if (!hook || req.headers.get('x-hawk-mail') !== hook) return json({ error: 'forbidden' }, 403, origin)
+    return await waAlertFor(waAlert, origin)
+  }
   if (mailFor) {
     const hook = Deno.env.get('MAIL_HOOK_SECRET')
     if (!hook || req.headers.get('x-hawk-mail') !== hook) return json({ error: 'forbidden' }, 403, origin)
@@ -580,7 +765,7 @@ Deno.serve(async (req) => {
   // Ловушка для ботов: поле скрыто в вёрстке, человек его не заполнит
   if (str(body.company, 200)) return json({ ok: true }, 200, origin)
 
-  // «Wyślij na WhatsApp»: черновик с номером, без контактов
+  // «Napisz na WhatsApp»: черновик с кодом и номером телефона
   if (body.channel === 'wa') return await waDraft(body, req, origin)
 
   const contact = (body.contact ?? {}) as Record<string, unknown>

@@ -14,14 +14,34 @@ interface Draft {
   totals: { total?: number; approx?: boolean }
   comment: string | null
   urgent: boolean
+  phone: string | null
+  callback: boolean
+  wa_alerted_at: string | null
+}
+
+/** Первое сообщение клиенту — на языке, на котором он смотрел сайт
+ *  (тот же текст, что в письме офису из функции `lead`). */
+const HELLO: Record<string, string> = {
+  pl: 'Dzień dobry! Tu HAWK.FIX. Otrzymaliśmy zgłoszenie {code} ze strony hawkfix.pl. Kiedy fachowiec może przyjechać i pod jaki adres?',
+  uk: 'Добрий день! Це HAWK.FIX. Ми отримали вашу заявку {code} з сайту hawkfix.pl. Коли й за якою адресою майстру приїхати?',
+  ru: 'Здравствуйте! Это HAWK.FIX. Мы получили вашу заявку {code} с сайта hawkfix.pl. Когда и по какому адресу мастеру приехать?',
+  en: 'Hello! This is HAWK.FIX. We received your request {code} from hawkfix.pl. When and where can our specialist come?',
+}
+const waTo = (r: Draft) =>
+  `https://wa.me/${(r.phone ?? '').replace(/\D/g, '')}?text=${encodeURIComponent((HELLO[r.locale] ?? HELLO.pl).replace('{code}', r.wa_code ?? ''))}`
+const pretty = (p: string) => {
+  const m = /^\+48(\d{3})(\d{3})(\d{3})$/.exec(p)
+  return m ? `+48 ${m[1]} ${m[2]} ${m[3]}` : p
 }
 
 /** Черновики «Wyślij na WhatsApp» с сайта.
  *
  *  Клиент собрал смету и нажал WhatsApp: в чат пришло «Zamówienie HF-7K3F9»
- *  со сметой, а здесь лежит тот же черновик. Офис находит его по коду,
- *  вписывает телефон из чата — и черновик становится обычным заказом
- *  с подбором мастера. Черновики старше 7 дней не показываются. */
+ *  со сметой, а здесь лежит тот же черновик — с номером, который клиент
+ *  оставил на сайте (с 2026-12-06). Написал в чат — офис принимает по коду.
+ *  Не написал — у строки «Zadzwoń» и «Napisz» (WhatsApp с приветствием и
+ *  кодом), так что заявка не теряется. «Oddzwoń» — клиент без WhatsApp
+ *  просил звонок; такие стоят первыми. Черновики старше 7 дней скрыты. */
 export default function WaDrafts() {
   const { t, lang } = useT()
   const nav = useNavigate()
@@ -38,8 +58,13 @@ export default function WaDrafts() {
 
   if (rows.length === 0) return null
 
+  // Ищем и по коду, и по последним цифрам номера (клиент пишет с того же)
   const needle = q.trim().toUpperCase().replace(/^HF-?/, '')
-  const shown = needle ? rows.filter((r) => (r.wa_code ?? '').toUpperCase().includes(needle)) : rows
+  const digits = q.replace(/\D/g, '')
+  const shown = needle
+    ? rows.filter((r) => (r.wa_code ?? '').toUpperCase().includes(needle)
+        || (digits.length >= 3 && (r.phone ?? '').replace(/\D/g, '').includes(digits)))
+    : rows
 
   async function drop(r: Draft) {
     if (!window.confirm(t('wa.dropAsk', { code: r.wa_code ?? '' }))) return
@@ -55,7 +80,7 @@ export default function WaDrafts() {
           <p className="card__note">{t('wa.note')}</p>
         </div>
         <div className="field" style={{ minWidth: 160 }}>
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="HF-7K3F9"
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="HF-7K3F9 · 600…"
                  aria-label={t('wa.find')} autoCapitalize="characters" />
         </div>
       </div>
@@ -68,7 +93,22 @@ export default function WaDrafts() {
                 <td className="num">
                   <b>{r.wa_code ?? '—'}</b>
                   {r.urgent && <span className="badge badge--warn" style={{ marginInlineStart: 6 }}>!</span>}
+                  {r.callback && (
+                    <span className="badge badge--warn" style={{ marginInlineStart: 6 }} title={t('wa.callbackHint')}>{t('wa.callback')}</span>
+                  )}
                   <small className="muted" style={{ display: 'block' }}>{fromNow(r.created_at, lang)} · {r.locale.toUpperCase()}</small>
+                </td>
+                <td className="num" style={{ whiteSpace: 'nowrap' }}>
+                  {r.phone ? (
+                    <>
+                      <b>{pretty(r.phone)}</b>
+                      <span style={{ display: 'flex', gap: 6, marginTop: 6 }}>
+                        <a className="btn btn--ghost btn--sm" href={`tel:${r.phone}`}>{t('wa.call')}</a>
+                        <a className="btn btn--ghost btn--sm" href={waTo(r)} target="_blank" rel="noopener">{t('wa.write')}</a>
+                      </span>
+                      {r.wa_alerted_at && <small className="muted" style={{ display: 'block', marginTop: 4 }}>{t('wa.alerted')}</small>}
+                    </>
+                  ) : <span className="muted">{t('wa.noPhone')}</span>}
                 </td>
                 <td>
                   {r.items.length
@@ -84,7 +124,7 @@ export default function WaDrafts() {
               </tr>
             ))}
             {shown.length === 0 && (
-              <tr><td className="muted" colSpan={4}>{t('wa.notFound')}</td></tr>
+              <tr><td className="muted" colSpan={5}>{t('wa.notFound')}</td></tr>
             )}
           </tbody>
         </table>
@@ -100,7 +140,7 @@ export default function WaDrafts() {
 
 function Accept({ draft, onClose, onDone }: { draft: Draft; onClose: () => void; onDone: (id: string) => void }) {
   const { t } = useT()
-  const [phone, setPhone] = useState('')
+  const [phone, setPhone] = useState(draft.phone ? pretty(draft.phone) : '')
   const [name, setName] = useState('')
   const [address, setAddress] = useState('')
   const [err, setErr] = useState('')
@@ -125,11 +165,12 @@ function Accept({ draft, onClose, onDone }: { draft: Draft; onClose: () => void;
         <div className="field">
           <label htmlFor="wa-phone">{t('wa.phone')} *</label>
           <input id="wa-phone" type="tel" inputMode="tel" autoComplete="off" value={phone}
-                 onChange={(e) => setPhone(e.target.value)} placeholder="+48 …" autoFocus />
+                 onChange={(e) => setPhone(e.target.value)} placeholder="+48 …" autoFocus={!draft.phone} />
         </div>
         <div className="field">
           <label htmlFor="wa-name">{t('wa.name')}</label>
-          <input id="wa-name" autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} />
+          <input id="wa-name" autoComplete="off" value={name} onChange={(e) => setName(e.target.value)}
+                 autoFocus={Boolean(draft.phone)} />
         </div>
         <div className="field">
           <label htmlFor="wa-addr">{t('wa.address')}</label>

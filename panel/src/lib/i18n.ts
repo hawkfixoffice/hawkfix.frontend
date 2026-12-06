@@ -9,10 +9,11 @@ export const LANGS: Lang[] = ['pl', 'ru', 'en']
 type Dict = Record<string, string>
 
 const pl: Dict = {
-  'wa.title': 'WhatsApp ze strony', 'wa.note': 'Klient wysłał kosztorys na WhatsApp z kodem. Znajdź kod z czatu i przyjmij — powstanie zlecenie.',
+  'wa.title': 'WhatsApp ze strony', 'wa.note': 'Klient wysłał kosztorys na WhatsApp z kodem i zostawił numer. Napisał — przyjmij po kodzie z czatu. Nie napisał — odezwij się sam.',
+  'wa.call': 'Zadzwoń', 'wa.write': 'Napisz', 'wa.callback': 'Oddzwoń', 'wa.callbackHint': 'Klient nie ma WhatsAppa — prosi o telefon', 'wa.noPhone': 'bez numeru (stara wersja strony)', 'wa.alerted': 'mail do biura wysłany',
   'wa.find': 'Szukaj kodu', 'wa.noItems': 'Bez pozycji — tylko opis', 'wa.notFound': 'Nie ma szkicu z takim kodem (szkice są widoczne 7 dni).',
   'wa.accept': 'Przyjmij', 'wa.drop': 'Usuń szkic', 'wa.dropAsk': 'Usunąć szkic {code}? Klient nie napisał albo to śmieci.',
-  'wa.acceptNote': 'Wpisz numer z czatu WhatsApp. Kosztorys przejdzie do zlecenia, a system zaproponuje mastera.',
+  'wa.acceptNote': 'Numer ze strony jest już wpisany — zmień go, jeśli klient pisze z innego. Kosztorys przejdzie do zlecenia, a system zaproponuje mastera.',
   'wa.phone': 'Telefon klienta', 'wa.name': 'Imię', 'wa.address': 'Adres', 'wa.toOrder': 'Utwórz zlecenie',
   'wa.phoneBad': 'Wpisz cały numer — min. 9 cyfr.', 'wa.gone': 'Ten szkic jest już przyjęty albo usunięty.',
   'fun.title': 'Strona → zamówienie', 'fun.note': 'Ostatnie 30 dni, od {since}. Każdy krok liczony raz na wejście na stronę, bez danych osobowych.',
@@ -241,10 +242,11 @@ const pl: Dict = {
 
 
 const ru: Dict = {
-  'wa.title': 'WhatsApp с сайта', 'wa.note': 'Клиент отправил смету в WhatsApp с кодом. Найдите код из чата и примите — появится заказ.',
+  'wa.title': 'WhatsApp с сайта', 'wa.note': 'Клиент отправил смету в WhatsApp с кодом и оставил номер. Написал — примите по коду из чата. Не написал — свяжитесь сами.',
+  'wa.call': 'Позвонить', 'wa.write': 'Написать', 'wa.callback': 'Перезвонить', 'wa.callbackHint': 'У клиента нет WhatsApp — просит позвонить', 'wa.noPhone': 'без номера (старая версия сайта)', 'wa.alerted': 'письмо в офис отправлено',
   'wa.find': 'Найти код', 'wa.noItems': 'Без позиций — только описание', 'wa.notFound': 'Черновика с таким кодом нет (черновики видны 7 дней).',
   'wa.accept': 'Принять', 'wa.drop': 'Удалить черновик', 'wa.dropAsk': 'Удалить черновик {code}? Клиент не написал или это мусор.',
-  'wa.acceptNote': 'Впишите номер из чата WhatsApp. Смета перейдёт в заказ, система предложит мастера.',
+  'wa.acceptNote': 'Номер с сайта уже вписан — поменяйте, если клиент пишет с другого. Смета перейдёт в заказ, система предложит мастера.',
   'wa.phone': 'Телефон клиента', 'wa.name': 'Имя', 'wa.address': 'Адрес', 'wa.toOrder': 'Создать заказ',
   'wa.phoneBad': 'Впишите номер целиком — минимум 9 цифр.', 'wa.gone': 'Этот черновик уже принят или удалён.',
   'fun.title': 'Сайт → заказ', 'fun.note': 'Последние 30 дней, с {since}. Каждый шаг считается раз за заход на страницу, без персональных данных.',
@@ -463,10 +465,11 @@ const ru: Dict = {
 
 
 const en: Dict = {
-  'wa.title': 'WhatsApp from the site', 'wa.note': 'A client sent the estimate on WhatsApp with a code. Find the code from the chat and accept — an order is created.',
+  'wa.title': 'WhatsApp from the site', 'wa.note': 'A client sent the estimate on WhatsApp with a code and left a number. If they wrote — accept by the code from the chat. If not — contact them yourself.',
+  'wa.call': 'Call', 'wa.write': 'Message', 'wa.callback': 'Call back', 'wa.callbackHint': 'No WhatsApp — the client asks for a call', 'wa.noPhone': 'no number (old site version)', 'wa.alerted': 'office email sent',
   'wa.find': 'Find code', 'wa.noItems': 'No items — description only', 'wa.notFound': 'No draft with this code (drafts stay 7 days).',
   'wa.accept': 'Accept', 'wa.drop': 'Delete draft', 'wa.dropAsk': 'Delete draft {code}? The client never wrote or it is junk.',
-  'wa.acceptNote': 'Enter the number from the WhatsApp chat. The estimate becomes an order and a master is offered.',
+  'wa.acceptNote': 'The number from the site is filled in — change it if the client writes from another one. The estimate becomes an order and a master is offered.',
   'wa.phone': 'Client phone', 'wa.name': 'Name', 'wa.address': 'Address', 'wa.toOrder': 'Create order',
   'wa.phoneBad': 'Enter the full number — at least 9 digits.', 'wa.gone': 'This draft was already accepted or deleted.',
   'fun.title': 'Site → order', 'fun.note': 'Last 30 days, since {since}. Each step counted once per page visit, no personal data.',
